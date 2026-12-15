@@ -26,7 +26,7 @@ function safeEqual(a, b) {
   return aa.length === bb.length && timingSafeEqual(aa, bb);
 }
 function serializeUser(row) {
-  return { id: row.id, name: row.name, email: row.email, country: row.country, company: row.company, role: row.role, createdAt: row.created_at };
+  return { id: row.id, name: row.name, email: row.email, country: row.country, company: row.company, role: row.role, approvalStatus: row.approval_status || 'approved', createdAt: row.created_at };
 }
 function send(res, status, data, headers = {}) {
   const body = JSON.stringify(data);
@@ -129,6 +129,7 @@ async function init() {
       password_salt TEXT NOT NULL, password_hash TEXT NOT NULL,
       created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
     );
+    ALTER TABLE users ADD COLUMN IF NOT EXISTS approval_status TEXT NOT NULL DEFAULT 'approved';
     CREATE TABLE IF NOT EXISTS sessions (
       token_hash TEXT PRIMARY KEY, user_id UUID NOT NULL REFERENCES users(id) ON DELETE CASCADE,
       expires_at TIMESTAMPTZ NOT NULL, created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
@@ -230,9 +231,8 @@ async function handleApi(req, res, url) {
     const { salt, hash } = await passwordHash(password);
     const id = randomUUID();
     try {
-      const result = await pool.query('INSERT INTO users (id,name,email,country,company,role,password_salt,password_hash) VALUES ($1,$2,$3,$4,$5,$6,$7,$8) RETURNING *', [id,name,email,country,company,role,salt,hash]);
-      await createSession(res, id);
-      return send(res, 201, { user: serializeUser(result.rows[0]) });
+      const result = await pool.query("INSERT INTO users (id,name,email,country,company,role,password_salt,password_hash,approval_status) VALUES ($1,$2,$3,$4,$5,$6,$7,$8,'pending') RETURNING *", [id,name,email,country,company,role,salt,hash]);
+      return send(res, 201, { pending: true, user: serializeUser(result.rows[0]) });
     } catch (error) { if (error.code === '23505') return send(res, 409, { error: 'Энэ и-мэйлээр бүртгэл үүссэн байна.' }); throw error; }
   }
   if (method === 'POST' && pathname === '/api/login') {
@@ -242,6 +242,9 @@ async function handleApi(req, res, url) {
     const user = result.rows[0];
     const candidate = user ? await passwordHash(password, Buffer.from(user.password_salt, 'hex')) : { hash: '0'.repeat(128) };
     if (!user || !safeEqual(candidate.hash, user.password_hash) || (b.adminOnly && user.role !== 'admin')) return send(res, 401, { error: 'Нэвтрэх мэдээлэл буруу байна.' });
+    if (user.role !== 'admin' && (user.approval_status || 'approved') !== 'approved') {
+      return send(res, 403, { error: user.approval_status === 'rejected' ? 'Таны бүртгэлийг админ татгалзсан байна.' : 'Таны бүртгэл админы баталгаажуулалтыг хүлээж байна.' });
+    }
     await createSession(res, user.id);
     return send(res, 200, { user: serializeUser(user) });
   }
@@ -300,13 +303,23 @@ async function handleApi(req, res, url) {
       pool.query("SELECT COUNT(*) FILTER (WHERE role<>'admin') AS users,(SELECT COUNT(*) FROM projects) AS projects,(SELECT COUNT(*) FROM projects WHERE status='pending') AS pending,(SELECT COUNT(*) FROM investment_requests) AS requests,(SELECT COUNT(*) FROM investor_applications) AS investor_applications,(SELECT COUNT(*) FROM company_project_applications) AS company_applications,(SELECT COUNT(*) FROM application_matches) AS matches FROM users"),
       pool.query("SELECT p.*,u.company,u.name AS owner_name FROM projects p JOIN users u ON u.id=p.owner_id WHERE p.status='pending' ORDER BY p.created_at ASC"),
       pool.query("SELECT p.*,u.company,u.name AS owner_name FROM projects p JOIN users u ON u.id=p.owner_id WHERE p.status='approved' ORDER BY p.created_at DESC"),
-      pool.query("SELECT id,name,email,country,company,role,created_at FROM users WHERE role<>'admin' ORDER BY created_at DESC LIMIT 200"),
+      pool.query("SELECT id,name,email,country,company,role,approval_status,created_at FROM users WHERE role<>'admin' ORDER BY created_at DESC LIMIT 200"),
       pool.query("SELECT r.id,r.regions,r.type,r.amount,r.instrument,r.timeline,r.notes,r.status,r.created_at,u.name AS investor_name,u.email,u.country,u.company FROM investment_requests r JOIN users u ON u.id=r.user_id ORDER BY r.created_at DESC LIMIT 500"),
       pool.query('SELECT * FROM investor_applications ORDER BY created_at DESC LIMIT 500'),
       pool.query('SELECT * FROM company_project_applications ORDER BY created_at DESC LIMIT 500'),
       pool.query('SELECT m.*,i.full_name AS investor_name,i.email AS investor_email,c.organization_or_project_name,c.contact_person_name,c.email AS company_email FROM application_matches m JOIN investor_applications i ON i.id=m.investor_id JOIN company_project_applications c ON c.id=m.company_project_id ORDER BY m.created_at DESC LIMIT 500')
     ]);
     return send(res, 200, { counts: counts.rows[0], pending: pending.rows, approved: approved.rows, users: users.rows, requests: requests.rows, investorApplications: investorApplications.rows, companyApplications: companyApplications.rows, matches: matches.rows });
+  }
+  const userReviewMatch = pathname.match(/^\/api\/admin\/users\/([0-9a-f-]{36})\/status$/i);
+  if (method === 'PATCH' && userReviewMatch) {
+    const user = await requireRole(req, res, ['admin']); if (!user) return;
+    if (!validUuid(userReviewMatch[1])) return send(res, 400, { error: 'Хэрэглэгчийн дугаар буруу байна.' });
+    const b = await readJson(req), status = text(b.status, 20);
+    if (!['approved','rejected'].includes(status)) return send(res, 400, { error: 'Бүртгэлийн төлөв буруу байна.' });
+    const result = await pool.query("UPDATE users SET approval_status=$1 WHERE id=$2 AND role<>'admin' RETURNING id,name,email,role,approval_status", [status,userReviewMatch[1]]);
+    if (!result.rowCount) return send(res, 404, { error: 'Хэрэглэгч олдсонгүй.' });
+    return send(res, 200, { user: result.rows[0] });
   }
   const applicationReviewMatch = pathname.match(/^\/api\/admin\/applications\/(investor|company-project)\/([0-9a-f-]{36})$/i);
   if (method === 'PATCH' && applicationReviewMatch) {
