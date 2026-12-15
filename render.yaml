@@ -17,6 +17,4 @@ services:
       - key: ADMIN_EMAIL
         sync: false
       - key: ADMIN_PASSWORD
-        sync: false
-      - key: FRONTEND_ORIGIN
-        value: "https://zooky1777-creator.github.io"
+        sync: false
