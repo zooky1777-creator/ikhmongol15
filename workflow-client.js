@@ -4,6 +4,7 @@
   const modal = document.getElementById('portalModal');
   const body = () => document.getElementById('portalBody');
   let backendAvailable = false;
+  const apiBase = 'https://ikh-mongol-platform.onrender.com';
   const escapeHtml = value => String(value ?? '').replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
   const activeLanguage = () => document.querySelector('.langs button.active')?.dataset.lang || 'mn';
   const copy = {
@@ -27,7 +28,7 @@
   const tr = () => copy[activeLanguage()] || copy.mn;
   const statuses = () => [['new',tr().new],['under_review',tr().under_review],['approved',tr().approved],['rejected',tr().rejected],['matched',tr().matchedStatus]];
   async function wfApi(url, options={}) {
-    const response = await fetch(url, Object.assign({credentials:'same-origin',headers:{'content-type':'application/json'}}, options));
+    const response = await fetch(apiBase + url, Object.assign({credentials:'include',headers:{'content-type':'application/json'}}, options));
     const data = await response.json().catch(()=>({}));
     if (!response.ok) throw new Error(data.error || tr().error);
     return data;

@@ -11,6 +11,7 @@ const root = path.dirname(fileURLToPath(import.meta.url));
 const publicDir = path.join(root, 'public');
 const port = Number(process.env.PORT || 3000);
 const siteOrigin = (process.env.SITE_ORIGIN || process.env.RENDER_EXTERNAL_URL || 'http://localhost:3000').replace(/\/$/, '');
+const frontendOrigin = (process.env.FRONTEND_ORIGIN || 'https://zooky1777-creator.github.io').replace(/\/$/, '');
 const production = process.env.NODE_ENV === 'production';
 const trustProxy = process.env.TRUST_PROXY === 'true';
 const cookieName = production ? '__Host-ikhmongol_session' : 'ikhmongol_session';
@@ -34,7 +35,8 @@ function send(res, status, data, headers = {}) {
 }
 function setCookie(res, token, maxAge = 7 * 24 * 60 * 60) {
   const secure = production ? '; Secure' : '';
-  res.setHeader('Set-Cookie', cookieName + '=' + encodeURIComponent(token) + '; Path=/; HttpOnly; SameSite=Lax; Max-Age=' + maxAge + secure);
+  const sameSite = production ? '; SameSite=None' : '; SameSite=Lax';
+  res.setHeader('Set-Cookie', cookieName + '=' + encodeURIComponent(token) + '; Path=/; HttpOnly' + sameSite + '; Max-Age=' + maxAge + secure);
 }
 function getCookie(req, name) {
   const parts = String(req.headers.cookie || '').split(';');
@@ -93,7 +95,7 @@ async function requireRole(req, res, roles) {
 }
 function requireSameOrigin(req, res) {
   const origin = req.headers.origin;
-  if (!origin || origin !== siteOrigin) { send(res, 403, { error: 'Хүсэлтийн эх үүсвэр зөвшөөрөгдсөнгүй.' }); return false; }
+  if (!origin || (origin !== siteOrigin && origin !== frontendOrigin)) { send(res, 403, { error: 'Хүсэлтийн эх үүсвэр зөвшөөрөгдсөнгүй.' }); return false; }
   return true;
 }
 function securityHeaders(res) {
@@ -373,6 +375,18 @@ async function serveStatic(req, res, url) {
 await init();
 const server = createServer(async (req, res) => {
   securityHeaders(res);
+  const requestOrigin = req.headers.origin;
+  if (requestOrigin === frontendOrigin || requestOrigin === siteOrigin) {
+    res.setHeader('access-control-allow-origin', requestOrigin);
+    res.setHeader('access-control-allow-credentials', 'true');
+    res.setHeader('vary', 'Origin');
+  }
+  if (req.method === 'OPTIONS') {
+    res.setHeader('access-control-allow-methods', 'GET,POST,PATCH,PUT,DELETE,OPTIONS');
+    res.setHeader('access-control-allow-headers', 'Content-Type');
+    res.writeHead(204);
+    return res.end();
+  }
   try {
     if (production && trustProxy && req.headers['x-forwarded-proto'] && req.headers['x-forwarded-proto'] !== 'https') {
       const host = req.headers.host || new URL(siteOrigin).host;
