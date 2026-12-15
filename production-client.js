@@ -2,15 +2,38 @@
   'use strict';
   const modal=document.getElementById('portalModal');
   const body=()=>document.getElementById('portalBody');
+  const apiBase='https://ikh-mongol-platform.onrender.com';
   const esc=value=>String(value==null?'':value).replace(/[&<>"']/g,ch=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[ch]));
   const langNames={mn:'Монгол',en:'English',zh:'中文',ja:'日本語',ko:'한국어'};
+  const portalText={
+    mn:{register:'БҮРТГҮҮЛЭХ',login:'НЭВТРЭХ',admin:'АДМИН НЭВТРЭХ',email:'И-мэйл',password:'Нууц үг',pending:'Бүртгэл хүлээгдэж байна',approve:'БАТЛАХ',reject:'ТАТГАЛЗАХ',search:'Хайх'},
+    en:{register:'REGISTER',login:'SIGN IN',admin:'ADMIN SIGN IN',email:'Email',password:'Password',pending:'Registration pending',approve:'APPROVE',reject:'REJECT',search:'Search'},
+    zh:{register:'注册',login:'登录',admin:'管理员登录',email:'电子邮箱',password:'密码',pending:'注册待审核',approve:'批准',reject:'拒绝',search:'搜索'},
+    ja:{register:'登録',login:'ログイン',admin:'管理者ログイン',email:'メールアドレス',password:'パスワード',pending:'登録審査待ち',approve:'承認',reject:'却下',search:'検索'},
+    ko:{register:'회원가입',login:'로그인',admin:'관리자 로그인',email:'이메일',password:'비밀번호',pending:'등록 심사 대기',approve:'승인',reject:'거절',search:'검색'}
+  };
+  function localizePortal(root){
+    const code=(document.documentElement.lang||'mn').slice(0,2);
+    const map=portalText[code]||portalText.mn;
+    if(!root)return;
+    const walker=document.createTreeWalker(root,NodeFilter.SHOW_TEXT);
+    let node;
+    while(node=walker.nextNode()){
+      const text=node.nodeValue;
+      if(text.includes('БҮРТГҮҮЛЭХ'))node.nodeValue=text.replace(/БҮРТГҮҮЛЭХ/g,map.register);
+      if(text.includes('НЭВТРЭХ'))node.nodeValue=text.replace(/НЭВТРЭХ/g,map.login);
+      if(text.includes('АДМИН НЭВТРЭХ'))node.nodeValue=text.replace(/АДМИН НЭВТРЭХ/g,map.admin);
+      if(text.includes('БАТЛАХ'))node.nodeValue=text.replace(/БАТЛАХ/g,map.approve);
+      if(text.includes('ТАТГАЛЗАХ'))node.nodeValue=text.replace(/ТАТГАЛЗАХ/g,map.reject);
+    }
+  }
   async function api(url,options){
-    const response=await fetch(url,Object.assign({credentials:'same-origin',headers:{'content-type':'application/json'}},options||{}));
+    const response=await fetch(apiBase+url,Object.assign({credentials:'include',headers:{'content-type':'application/json'}},options||{}));
     const data=await response.json().catch(()=>({}));
     if(!response.ok)throw new Error(data.error||'Хүсэлт амжилтгүй боллоо.');
     return data;
   }
-  function localize(root){if(typeof applyLocale==='function')applyLocale(root||body());}
+  function localize(root){root=root||body();localizePortal(root);if(typeof applyLocale==='function')applyLocale(root);}
   function message(text){const target=document.getElementById('portalMessage');if(target){target.textContent=text;target.hidden=!text;localize(target);}}
   function registerForm(){return '<form id="regForm" class="portal-form" onsubmit="event.preventDefault();window.portalRegister()"><div class="portal-field"><label>Бүртгэлийн төрөл</label><select name="role" required><option value="investor">Хөрөнгө оруулагч</option><option value="company">Монголын компани</option></select></div><div class="portal-field"><label>Овог, нэр</label><input name="name" required maxlength="100"></div><div class="portal-field"><label>И-мэйл</label><input name="email" type="email" required maxlength="254" autocomplete="email"></div><div class="portal-field"><label>Улс</label><input name="country" required maxlength="80"></div><div class="portal-field"><label>Компанийн нэр (Монголын компани бол шаардлагатай)</label><input name="company" maxlength="140"></div><div class="portal-field"><label>Нууц үг (дор хаяж 12 тэмдэгт)</label><input name="password" type="password" minlength="12" required autocomplete="new-password"></div><div class="portal-field full"><button class="portal-btn" type="submit">БҮРТГҮҮЛЭХ</button></div></form>'}
   function loginForm(admin){return '<form id="loginForm" class="portal-form" onsubmit="event.preventDefault();window.portalLogin('+(admin?'true':'false')+')"><div class="portal-field"><label>'+(admin?'Админы и-мэйл':'И-мэйл')+'</label><input name="email" type="email" required autocomplete="username"></div><div class="portal-field"><label>'+(admin?'Админы нууц үг':'Нууц үг')+'</label><input name="password" type="password" required autocomplete="current-password"></div><div class="portal-field full"><button class="portal-btn" type="submit">'+(admin?'АДМИНААР НЭВТРЭХ':'НЭВТРЭХ')+'</button></div></form>'}
