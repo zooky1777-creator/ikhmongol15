@@ -158,5 +158,20 @@
   document.head.appendChild(style);
   window.openPortal = wfRender;
   window.portalRender = wfRender;
+  window.openAdmin = async () => {
+    modal?.classList.add('open');
+    body().innerHTML='<div class="portal-empty">…</div>';
+    try {
+      const health=await wfApi('/api/health');
+      if(health.status!=='ok') throw new Error('API unavailable');
+      backendAvailable=true;
+      const data=await wfApi('/api/me');
+      if(data.user?.role==='admin') await wfRenderAdmin();
+      else wfRenderAdminLogin();
+    } catch {
+      backendAvailable=false;
+      wfRenderAdminLogin();
+    }
+  };
   window.addEventListener('site-language-changed',()=>{if(modal?.classList.contains('open'))wfRender();});
 })();
