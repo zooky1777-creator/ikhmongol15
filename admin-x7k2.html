@@ -1,0 +1,144 @@
+<!DOCTYPE html>
+<html lang="mn">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="robots" content="noindex, nofollow">
+  <title>Admin</title>
+  <style>
+    body { font-family: system-ui, sans-serif; max-width: 800px; margin: 40px auto; padding: 0 16px; }
+    input, button, select, textarea { padding: 10px; margin: 4px 0; font-size: 16px; box-sizing: border-box; }
+    textarea { width: 100%; }
+    .card { border: 1px solid #ddd; border-radius: 10px; padding: 14px; margin: 10px 0; }
+    .muted { color: #666; font-size: 14px; }
+    .row { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; }
+  </style>
+</head>
+<body>
+
+<div id="login">
+  <h2>Админ нэвтрэх</h2>
+  <input id="email" type="email" placeholder="Имэйл"><br>
+  <input id="password" type="password" placeholder="Нууц үг"><br>
+  <button id="loginBtn">Нэвтрэх</button>
+  <p id="msg" class="muted"></p>
+</div>
+
+<div id="panel" hidden>
+  <h2>Админ самбар</h2>
+  <p><strong>Админ утас:</strong> <a href="tel:+97655177758">5517 7758</a></p>
+  <button id="logoutBtn">Гарах</button>
+  <h3>Ирсэн хүсэлтүүд</h3>
+  <div id="list">Уншиж байна...</div>
+</div>
+
+<script type="module">
+  import { initializeApp } from "https://www.gstatic.com/firebasejs/10.12.0/firebase-app.js";
+  import { getAuth, signInWithEmailAndPassword, signOut, onAuthStateChanged }
+    from "https://www.gstatic.com/firebasejs/10.12.0/firebase-auth.js";
+  import { getFirestore, collection, getDocs, orderBy, query, doc, updateDoc, serverTimestamp }
+    from "https://www.gstatic.com/firebasejs/10.12.0/firebase-firestore.js";
+
+  const firebaseConfig = {
+    apiKey: "AIzaSyCHRKX4IONc7CzsspqpuVoLdDIbeuBm1LA",
+    authDomain: "ikhmongol15-d03bb.firebaseapp.com",
+    projectId: "ikhmongol15-d03bb",
+    storageBucket: "ikhmongol15-d03bb.firebasestorage.app",
+    messagingSenderId: "249008646049",
+    appId: "1:249008646049:web:8bc721b784cca8c90a4de0"
+  };
+  const ADMIN_UID = "2icszUXjCVcklahh4fVLz6HeUa43";
+  const STATUSES = ["шинэ", "шалгаж байна", "баталгаажсан", "татгалзсан"];
+
+  const app = initializeApp(firebaseConfig);
+  const auth = getAuth(app);
+  const db = getFirestore(app);
+  const $ = id => document.getElementById(id);
+
+  $("loginBtn").onclick = async () => {
+    $("msg").textContent = "";
+    try {
+      await signInWithEmailAndPassword(auth, $("email").value.trim(), $("password").value);
+    } catch (e) {
+      $("msg").textContent = "Нэвтрэх амжилтгүй. Имэйл эсвэл нууц үгээ шалгана уу.";
+    }
+  };
+
+  $("logoutBtn").onclick = () => signOut(auth);
+
+  onAuthStateChanged(auth, async user => {
+    const isAdmin = user && user.uid === ADMIN_UID;
+    $("login").hidden = !!isAdmin;
+    $("panel").hidden = !isAdmin;
+    if (user && !isAdmin) {
+      await signOut(auth);
+      $("msg").textContent = "Танд админ эрх байхгүй.";
+      return;
+    }
+    if (isAdmin) loadRequests();
+  });
+
+  async function loadRequests() {
+    const snap = await getDocs(query(collection(db, "requests"), orderBy("createdAt", "desc")));
+    const list = $("list");
+    list.innerHTML = "";
+    if (snap.empty) { list.textContent = "Одоогоор хүсэлт алга."; return; }
+
+    snap.forEach(d => {
+      const r = d.data();
+      const div = document.createElement("div");
+      div.className = "card";
+
+      const title = document.createElement("strong");
+      title.textContent = r.title || "(гарчиггүй)";
+
+      const body = document.createElement("p");
+      body.textContent = r.description || "";
+
+      const meta = document.createElement("div");
+      meta.className = "muted";
+      meta.textContent = r.email || "";
+
+      const select = document.createElement("select");
+      STATUSES.forEach(s => {
+        const o = document.createElement("option");
+        o.value = s; o.textContent = s;
+        if ((r.status || "шинэ") === s) o.selected = true;
+        select.append(o);
+      });
+
+      const reply = document.createElement("textarea");
+      reply.rows = 3;
+      reply.placeholder = "Хэрэглэгчид хариу (нөхцөл, тайлбар)";
+      reply.value = r.adminReply || "";
+
+      const saveBtn = document.createElement("button");
+      saveBtn.textContent = "Хадгалах";
+      const status = document.createElement("span");
+      status.className = "muted";
+
+      saveBtn.onclick = async () => {
+        status.textContent = "Хадгалж байна...";
+        try {
+          await updateDoc(doc(db, "requests", d.id), {
+            status: select.value,
+            adminReply: reply.value.trim(),
+            updatedAt: serverTimestamp()
+          });
+          status.textContent = "Хадгалагдлаа ✓";
+        } catch (e) {
+          status.textContent = "Алдаа гарлаа.";
+        }
+      };
+
+      const row = document.createElement("div");
+      row.className = "row";
+      row.append(select, saveBtn, status);
+
+      div.append(title, body, meta, row, reply);
+      list.append(div);
+    });
+  }
+</script>
+</body>
+</html>

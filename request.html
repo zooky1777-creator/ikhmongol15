@@ -1,0 +1,135 @@
+<!DOCTYPE html>
+<html lang="mn">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Хүсэлт илгээх | IKH MONGOL</title>
+  <style>
+    body { font-family: system-ui, sans-serif; max-width: 720px; margin: 40px auto; padding: 0 16px; }
+    input, textarea, button { width: 100%; padding: 10px; margin: 5px 0; font-size: 16px; box-sizing: border-box; }
+    button { cursor: pointer; }
+    .card { border: 1px solid #ddd; border-radius: 10px; padding: 14px; margin: 10px 0; }
+    .muted { color: #666; font-size: 14px; }
+    .row { display: flex; gap: 8px; }
+  </style>
+</head>
+<body>
+
+<p><a href="index.html">← Нүүр хуудас</a></p>
+
+<div id="auth">
+  <h2>Нэвтрэх / Бүртгүүлэх</h2>
+  <input id="email" type="email" placeholder="Имэйл">
+  <input id="password" type="password" placeholder="Нууц үг (6+ тэмдэгт)">
+  <div class="row">
+    <button id="loginBtn">Нэвтрэх</button>
+    <button id="signupBtn">Бүртгүүлэх</button>
+  </div>
+  <p id="msg" class="muted"></p>
+</div>
+
+<div id="app" hidden>
+  <p class="muted">Нэвтэрсэн: <span id="who"></span> · <a href="#" id="logoutLink">Гарах</a></p>
+
+  <h2>Төсөл / хөрөнгө оруулалтын хүсэлт</h2>
+  <input id="title" maxlength="150" placeholder="Гарчиг">
+  <textarea id="description" rows="6" maxlength="3000" placeholder="Төсөл, хөрөнгө оруулалтын талаар дэлгэрэнгүй бичнэ үү"></textarea>
+  <button id="sendBtn">Илгээх</button>
+  <p id="sendMsg" class="muted"></p>
+
+  <h3>Миний илгээсэн хүсэлтүүд</h3>
+  <div id="list"></div>
+</div>
+
+<script type="module">
+  import { initializeApp } from "https://www.gstatic.com/firebasejs/10.12.0/firebase-app.js";
+  import { getAuth, createUserWithEmailAndPassword, signInWithEmailAndPassword, signOut, onAuthStateChanged }
+    from "https://www.gstatic.com/firebasejs/10.12.0/firebase-auth.js";
+  import { getFirestore, collection, addDoc, getDocs, query, where, serverTimestamp }
+    from "https://www.gstatic.com/firebasejs/10.12.0/firebase-firestore.js";
+
+  const firebaseConfig = {
+    apiKey: "AIzaSyCHRKX4IONc7CzsspqpuVoLdDIbeuBm1LA",
+    authDomain: "ikhmongol15-d03bb.firebaseapp.com",
+    projectId: "ikhmongol15-d03bb",
+    storageBucket: "ikhmongol15-d03bb.firebasestorage.app",
+    messagingSenderId: "249008646049",
+    appId: "1:249008646049:web:8bc721b784cca8c90a4de0"
+  };
+
+  const app = initializeApp(firebaseConfig);
+  const auth = getAuth(app);
+  const db = getFirestore(app);
+  const $ = id => document.getElementById(id);
+
+  const errText = code => ({
+    "auth/email-already-in-use": "Энэ имэйл бүртгэлтэй байна.",
+    "auth/weak-password": "Нууц үг хэт богино (6+ тэмдэгт).",
+    "auth/invalid-email": "Имэйл буруу байна.",
+    "auth/invalid-credential": "Имэйл эсвэл нууц үг буруу.",
+    "auth/missing-password": "Нууц үгээ оруулна уу."
+  }[code] || "Алдаа гарлаа. Дахин оролдоно уу.");
+
+  $("signupBtn").onclick = async () => {
+    $("msg").textContent = "";
+    try { await createUserWithEmailAndPassword(auth, $("email").value.trim(), $("password").value); }
+    catch (e) { $("msg").textContent = errText(e.code); }
+  };
+
+  $("loginBtn").onclick = async () => {
+    $("msg").textContent = "";
+    try { await signInWithEmailAndPassword(auth, $("email").value.trim(), $("password").value); }
+    catch (e) { $("msg").textContent = errText(e.code); }
+  };
+
+  $("logoutLink").onclick = e => { e.preventDefault(); signOut(auth); };
+
+  $("sendBtn").onclick = async () => {
+    const title = $("title").value.trim();
+    const description = $("description").value.trim();
+    if (!title || !description) { $("sendMsg").textContent = "Гарчиг болон тайлбараа бөглөнө үү."; return; }
+    try {
+      await addDoc(collection(db, "requests"), {
+        uid: auth.currentUser.uid,
+        email: auth.currentUser.email,
+        title, description,
+        status: "шинэ",
+        createdAt: serverTimestamp()
+      });
+      $("title").value = ""; $("description").value = "";
+      $("sendMsg").textContent = "Хүсэлт илгээгдлээ. Админ шалгаад тантай холбогдоно.";
+      loadMine();
+    } catch (e) {
+      $("sendMsg").textContent = "Илгээж чадсангүй. Дахин оролдоно уу.";
+    }
+  };
+
+  onAuthStateChanged(auth, user => {
+    $("auth").hidden = !!user;
+    $("app").hidden = !user;
+    if (user) { $("who").textContent = user.email; loadMine(); }
+  });
+
+  async function loadMine() {
+    const snap = await getDocs(query(collection(db, "requests"), where("uid", "==", auth.currentUser.uid)));
+    const list = $("list");
+    list.innerHTML = "";
+    if (snap.empty) { list.textContent = "Та одоогоор хүсэлт илгээгээгүй байна."; return; }
+    snap.forEach(d => {
+      const r = d.data();
+      const div = document.createElement("div");
+      div.className = "card";
+      const t = document.createElement("strong"); t.textContent = r.title;
+      const m = document.createElement("div"); m.className = "muted"; m.textContent = "Төлөв: " + (r.status || "шинэ");
+      div.append(t, m);
+      if (r.adminReply) {
+        const a = document.createElement("p");
+        a.textContent = "Админы хариу: " + r.adminReply;
+        div.append(a);
+      }
+      list.append(div);
+    });
+  }
+</script>
+</body>
+</html>
