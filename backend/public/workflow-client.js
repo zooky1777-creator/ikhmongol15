@@ -4,7 +4,7 @@
   const modal = document.getElementById('portalModal');
   const body = () => document.getElementById('portalBody');
   let backendAvailable = false;
-  const apiBase = 'https://ikh-mongol-platform.onrender.com';
+  const apiBase = ''; // Same-origin deployment: reliable first-party session cookies.
   const escapeHtml = value => String(value ?? '').replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
   const activeLanguage = () => document.querySelector('.langs button.active')?.dataset.lang || 'mn';
   const copy = {
